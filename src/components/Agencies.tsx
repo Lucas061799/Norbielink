@@ -9,13 +9,19 @@ import {
   StickyNote, LayoutGrid, Trash2, Archive, Pin, List, Table2, FolderOpen, FileCheck,
   CheckSquare, Maximize2, Minimize2, Lock, Unlock, Copy, CopyPlus,
   MoreVertical, UserCircle, UserX, UserMinus, Download, Upload, UserCog, Pencil, Globe, Eye, Mail, Phone, Bell, Bookmark, FilePen, AlertCircle, Filter, Paperclip, Check, Send,
-  Landmark,
+  Landmark, CalendarDays, PlayCircle, ListChecks,
 } from "lucide-react";
 import { AddressAutocomplete } from "./AddressAutocomplete";
 import { StyledSelect } from "./StyledSelect";
+// LicenseAlertBanner render paused on 2026-10-30; import kept out so the file
+// doesn't carry an unused import warning. Re-add when License expiration ships.
+// import LicenseAlertBanner from "./LicenseAlertBanner";
 
 const FONT = "var(--font-montserrat), Montserrat, sans-serif";
 const AGENCY_PHONE = "+1 (888) 555-0188";
+// Legacy BTIS user import (Users tab banner + "Import from Legacy" button).
+// Hidden until we decide whether this feature ships; flip to true to restore.
+const LEGACY_IMPORT_ENABLED = false;
 
 // UserCog icon stroked with the brand magenta. Used to denote admins.
 function GradientUserCog({ size = 18 }: { size?: number }) {
@@ -324,6 +330,9 @@ interface ITCRecord {
   appointmentDate: string;   // MM/DD/YYYY
   licenseNo: string;
   licenseExpires: string;
+  // (NPN is NOT an ITC column — it lives in Norbielink's NASCP database,
+  // sourced from NIPR. We don't store or display it on the ITC Record
+  // surface; the agency's NPN is shown on the Overview tab only.)
   eoPolicyNo: string;
   eoPolicyExpires: string;
   taxId: string;
@@ -478,7 +487,7 @@ interface AgencyDetail extends Agency {
 const mockDetails: Record<string, Partial<AgencyDetail>> = {
   "1": { website: "www.acmeins.com",      street: "1111 6th Ave",   zip: "50314", apptDate: "03/24/2026", contact: "Jason Smith",      contactPhone: "650-768-0850", contactEmail: "jason@acmeins.com",     bizType: "LLC",            taxId: "121222334455", phone: "515-222-1000", tollFree: "",             npn: "17482910", licenseNo: "LC-88210", licenseExp: "12/24/2027", eoPolicyNo: "EO-4421", eoExp: "03/24/2026", agencyBill: true,  directBill: true,  premiumFin: true,  agencyType: "Retail",     affiliations: ["AAA/ACG (AC364)", "Acrisure"], workersComp: ["AIG", "AmTrust"], badges: ["Strategic Partner", "VIP"] },
   "2": { website: "www.summitsol.com",    street: "200 N Michigan",  zip: "60601", apptDate: "01/15/2025", contact: "Maria Chen",       contactPhone: "312-555-0190", contactEmail: "m.chen@summitsol.com",  bizType: "Corporation",    taxId: "930011223",   phone: "312-555-0100", tollFree: "800-555-0100", npn: "20911345", licenseNo: "LC-22110", licenseExp: "01/15/2027", eoPolicyNo: "EO-1120", eoExp: "01/15/2027", agencyBill: true,  directBill: false, premiumFin: true,  agencyType: "Wholesale",  affiliations: ["Acrisure", "Acceptance"], workersComp: ["CNA"], badges: ["DreamTeam"] },
-  "3": { website: "",                     street: "",                zip: "",      apptDate: "06/01/2024", contact: "Tom Lawson",       contactPhone: "",             contactEmail: "",                      bizType: "Sole Proprietor",taxId: "456789012",   phone: "",             tollFree: "",             npn: "",         licenseNo: "LC-77001", licenseExp: "06/01/2026", eoPolicyNo: "EO-7701", eoExp: "06/01/2026", agencyBill: false, directBill: true,  premiumFin: false, agencyType: "Retail",     affiliations: ["Farmers", "ISU"], workersComp: ["GUARD", "Zenith"], badges: [] },
+  "3": { website: "",                     street: "",                zip: "",      apptDate: "06/01/2024", contact: "Tom Lawson",       contactPhone: "",             contactEmail: "",                      bizType: "Sole Proprietor",taxId: "456789012",   phone: "",             tollFree: "",             licenseNo: "LC-77001", licenseExp: "06/01/2026", eoPolicyNo: "EO-7701", eoExp: "06/01/2026", agencyBill: false, directBill: true,  premiumFin: false, agencyType: "Retail",     affiliations: ["Farmers", "ISU"], workersComp: ["GUARD", "Zenith"], badges: [] },
 };
 
 function getDetail(a: Agency): AgencyDetail {
@@ -737,7 +746,7 @@ const StatusPill = ({ status, isDark }: { status: string; isDark: boolean }) => 
   </span>
 );
 
-function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleStar, inactiveUserIds, setInactiveUserIds, statusInactiveUserIds, setStatusInactiveUserIds, removedUserIds, setRemovedUserIds, bookRolled, setBookRolled, allAgencies, initialTab, onNavigateToAgency, viewMode = "internal", itcRecords, setItcRecords, isSuperAdmin = true, pageTitleOverride }: {
+function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleStar, inactiveUserIds, setInactiveUserIds, statusInactiveUserIds, setStatusInactiveUserIds, removedUserIds, setRemovedUserIds, bookRolled, setBookRolled, allAgencies, initialTab, onNavigateToAgency, viewMode = "internal", itcRecords, setItcRecords, isSuperAdmin = true, pageTitleOverride, spotlightUsers = false, onSpotlightConsumed, spotlightActive = false, onSpotlightDismiss, teamSetupPending = false, onOpenTeamSetup, onCompleteTeamSetup, onStartImpersonation, newAgency = false }: {
   agency: AgencyDetail;
   isDark: boolean;
   onBack: () => void;
@@ -774,6 +783,37 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   // Defaults to "Admin" (client view) / "Agencies" (internal). Used by the
   // Accounting → Statements shortcut route so the header reads "Accounting".
   pageTitleOverride?: string;
+  // Set true by the shell right after the user dismisses the first-run Team
+  // Setup modal — jumps to the Users tab and pops a dismissible razz-tinted
+  // coachmark above the user table so they can see where to assign admins.
+  // `onSpotlightConsumed` fires once the user dismisses the coachmark or the
+  // auto-dismiss timer expires, letting the shell flip the prop back off.
+  spotlightUsers?: boolean;
+  onSpotlightConsumed?: () => void;
+  // Lifted spotlight-visible state: shared with the TopBar bell so the
+  // coachmark + the bell halo stay in sync. The shell dismisses via
+  // onSpotlightDismiss (any-click-outside, X, or its 8s timer).
+  spotlightActive?: boolean;
+  onSpotlightDismiss?: () => void;
+  // Persistent-pending state: while team setup is not done, the Users-tab
+  // coachmark stays visible as the standing entry back into bulk setup.
+  // The spotlight effects (dim backdrop, bell halo, coachmark lift) layer
+  // on top transiently when it's `spotlightActive`.
+  teamSetupPending?: boolean;
+  // Optional: when supplied, the spotlight coachmark surfaces an "Open bulk
+  // setup" button that reopens the shell-owned Team Setup modal. Lets users
+  // jump back to the one-shot "set everyone at once" flow without hunting
+  // for a trigger.
+  onOpenTeamSetup?: () => void;
+  // Optional: when supplied, the coachmark also offers "Done setting up" so
+  // a user who assigned admins right here in the Users tab can end the
+  // prompt everywhere (modal, banner, bell, coachmark) for good.
+  onCompleteTeamSetup?: () => void;
+  // Internal-staff impersonation entry — the per-user "Start a Quote" action
+  // calls this with the chosen user's identity, and the shell flips into
+  // acting-as mode (banner + routes back to Marketplace).
+  onStartImpersonation?: (payload: { userName: string; userEmail: string; agencyName: string; agencyCode: string }) => void;
+  newAgency?: boolean;
 }) {
   // Mock role toggle for the Admin (client) section. In production internal & client are
   // separate deployments and this flag would come from auth; here we let the demo user
@@ -910,6 +950,33 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   const [stmtDownloadFor, setStmtDownloadFor] = useState<string | null>(null);
   const [stmtPreviewExpanded, setStmtPreviewExpanded] = useState(false);
   const [detailTab, setDetailTab] = useState<DetailTab>(initialTab ?? "overview");
+  // Jump to the Users tab the moment the shell asks us to spotlight; signal
+  // consumption so the shell can clear its one-shot prop. The coachmark's
+  // own render + 8s auto-dismiss are now driven by `spotlightActive` (lifted
+  // to shell so the TopBar bell halo stays in sync).
+  useEffect(() => {
+    if (!spotlightUsers) return;
+    setDetailTab("users");
+    onSpotlightConsumed?.();
+  }, [spotlightUsers, onSpotlightConsumed]);
+  // The coachmark banner itself persists for the whole pending window
+  // (standing entry back into bulk setup). The spotlight layer — dim
+  // backdrop, bell halo (shell-owned), raised shadow — is transient and
+  // tied to `spotlightActive` only.
+  const coachmarkVisible = teamSetupPending;
+  // "Managing your team" box is an accordion; starts open and remembers the
+  // admin's choice in this browser.
+  const TEAM_TIP_OPEN_KEY = "norbielink.teamTipOpen";
+  // Which "Common questions" item is open (one at a time).
+  const [openFaq, setOpenFaq] = useState<string | null>(null);
+  const [teamTipOpen, setTeamTipOpen] = useState(() => {
+    try { return typeof window === "undefined" || localStorage.getItem(TEAM_TIP_OPEN_KEY) !== "0"; } catch { return true; }
+  });
+  const toggleTeamTip = () => setTeamTipOpen(prev => {
+    try { localStorage.setItem(TEAM_TIP_OPEN_KEY, prev ? "0" : "1"); } catch { /* session-only */ }
+    return !prev;
+  });
+  const dismissSpotlight = () => onSpotlightDismiss?.();
   const [isEditing, setIsEditing]           = useState(false);
   const [editExpanded, setEditExpanded]     = useState(false);
   // Read-only "view expanded" side panel for the Agency Information card
@@ -958,7 +1025,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   const [eWebsite,    setEWebsite]    = useState(agency.website);
   const [ePhone,      setEPhone]      = useState(agency.phone);
   const [eTollFree,   setETollFree]   = useState(agency.tollFree);
-  const [eNpn] = useState(agency.npn);
+  const [eNpn,        setENpn]        = useState(agency.npn);
   const [eLicNo,      setELicNo]      = useState(agency.licenseNo);
   const [eLicExp,     setELicExp]     = useState(agency.licenseExp);
   const [eEoNo,       setEEoNo]       = useState(agency.eoPolicyNo);
@@ -990,7 +1057,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   // sees the drift as pending updates the super admin can push. Keeps the
   // parent `agency` object unmodified — this is just the UI's local memory
   // of "what the agency should look like now."
-  type AgencyFieldOverride = Partial<Pick<AgencyDetail, "name" | "street" | "city" | "state" | "zip" | "phone" | "contactEmail" | "licenseNo" | "licenseExp">>;
+  type AgencyFieldOverride = Partial<Pick<AgencyDetail, "name" | "street" | "city" | "state" | "zip" | "phone" | "contactEmail" | "licenseNo" | "licenseExp" | "npn" | "eoPolicyNo" | "eoExp">>;
   // Concurrency model = last-write-wins by design. Save Changes always
   // overwrites the whole override object (see the Save handler below);
   // if two people submit against the same agency, the later Save wins
@@ -1000,6 +1067,16 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   const [agencyFieldOverride, setAgencyFieldOverride] = useState<AgencyFieldOverride>({});
   const effectiveAgency: AgencyDetail = { ...agency, ...agencyFieldOverride };
   const hasPendingOverride = Object.keys(agencyFieldOverride).length > 0;
+
+  // (License-expired banner + Renew modal removed on 2026-10-27 after
+  // the Shannon + Kiran meeting. Phase 1 scope narrows this feature
+  // to a single thing: the Add Agency form checks the license through
+  // NIPR before letting Shannon save, and blocks expired licenses from
+  // being added in the first place. Everything else — the dashboard
+  // banner for existing expired agencies, 30/15-day notification
+  // emails, and the "needs action" flag on the agency list — belongs
+  // to phase 2 once the NIPR batch job is enabled and the data cleanup
+  // (~75k agencies) is complete.)
   // Map from ITC-record field key → agencyFieldOverride key. Used by
   // the Reject action in the Pending Updates modal to revert a single
   // field back to its ITC value without touching the other pending
@@ -1014,6 +1091,14 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
     email: "contactEmail",
     licenseNo: "licenseNo",
     licenseExpires: "licenseExp",
+    // NPN deliberately NOT here. Per Shannon + Kiran meeting on
+    // 2026-10-27: NPN is auto-populated from NIPR (two background API
+    // calls on agency registration — license#+state → NPN, then NPN →
+    // full detail), so neither agent nor Shannon's team edits it. It
+    // doesn't go through Pending Updates / ITC review. Treated like
+    // Agency Code: display-only on the UI.
+    eoPolicyNo: "eoPolicyNo",
+    eoPolicyExpires: "eoExp",
   };
   // Inline editing in the Pending Updates modal is available on every
   // field, including the doc-gated ones (Name / Address / City / State /
@@ -1024,7 +1109,9 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   // Small "In review" pill shown next to any field that has an
   // unpushed override, mirroring the Appointed / DreamTeam badge
   // language so a returning editor can spot at a glance which
-  // fields are staged for ITC review on the next push.
+  // fields are staged for ITC review on the next push. (Previously
+  // worded "Pending" — Shannon preferred "In review" so the label
+  // matches the Pending Updates modal's "review" vocabulary.)
   const pendingTag = (keys: (keyof AgencyFieldOverride)[]) => {
     const isPending = keys.some(k => agencyFieldOverride[k] !== undefined);
     if (!isPending) return null;
@@ -1257,6 +1344,16 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
 
   /* ── users tab state ── */
   const [importUsersOpen, setImportUsersOpen] = useState(false);
+  // Legacy BTIS import flow — separate from the CSV/XLSX bulk upload.
+  // When this agency has a legacy BTIS admin page with existing users,
+  // we offer to copy them straight over instead of making the admin
+  // re-enter 100+ users by hand. Two entry points: an auto-detect
+  // banner on first visit to the Users tab, and an "Import from
+  // Legacy" button in the toolbar for later re-opens.
+  const [legacyImportOpen, setLegacyImportOpen] = useState(false);
+  const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
+  const [legacyImportSearch, setLegacyImportSearch] = useState("");
+  const [legacyImportSelected, setLegacyImportSelected] = useState<Set<string>>(new Set());
   // The Bulk Upload modal phases:
   //   "empty"    — paperclip prompt, click/drag to upload
   //   "mapping"  — file uploaded but at least one column didn't auto-match; user maps unmatched columns manually
@@ -1480,9 +1577,9 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
         issues.push({ rowIndex: idx, severity: "error", field: "admin", message: `Row ${sheetRow}: "${u.admin}" isn't a valid Admin value — use Yes or No.` });
       }
       if (!u.jobTitle.trim()) {
-        issues.push({ rowIndex: idx, severity: "error", field: "jobTitle", message: `Row ${sheetRow}: missing Job Title.` });
+        issues.push({ rowIndex: idx, severity: "error", field: "jobTitle", message: `Row ${sheetRow}: missing job title.` });
       } else if (!JOB_TITLES.includes(u.jobTitle.trim())) {
-        issues.push({ rowIndex: idx, severity: "error", field: "jobTitle", message: `Row ${sheetRow}: "${u.jobTitle}" isn't a valid Job Title.` });
+        issues.push({ rowIndex: idx, severity: "error", field: "jobTitle", message: `Row ${sheetRow}: "${u.jobTitle}" isn't a valid job title.` });
       }
       // Phone now required (per the schema decision). Address is optional → no validation.
       if (!u.phone.trim()) {
@@ -1793,6 +1890,8 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
     setSentSummary({ sent: sent.length, skipped });
     setImportPhase("sent");
     clearDraftStorage();
+    // Flow A: an import with at least one sent row completes team setup.
+    if (newAgency && teamSetupPending && sent.length > 0) onCompleteTeamSetup?.();
     // Top-right toast matching the rest of the app's notification pattern — confirms the send
     // happened independently of the modal's own success screen, so users get a familiar signal
     // even if they close the modal right after clicking Send.
@@ -1834,6 +1933,11 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   const [userToast,       setUserToast]       = useState<ToastData | null>(null);
   const showToast = (t: ToastData, ms = 4000) => { setUserToast(t); setTimeout(() => setUserToast(null), ms); };
   const [removeUserConfirm, setRemoveUserConfirm] = useState<{id: string; name: string} | null>(null);
+  // Internal-staff "Start a Quote" impersonation confirm. Shows a modal before
+  // routing to Quotes so the staff member sees exactly whose account they're
+  // about to act as — this is a surrogate action, so making the identity
+  // switch obvious up-front prevents mis-posted quotes under the wrong user.
+  const [startQuoteAs, setStartQuoteAs] = useState<{id: string; name: string; email: string} | null>(null);
   const [deactivateUserConfirm, setDeactivateUserConfirm] = useState<{id: string; name: string} | null>(null);
   // When deactivating/removing a Principal or Agency Contact, force the user to pick a replacement first.
   const [roleReassign, setRoleReassign] = useState<{
@@ -1869,6 +1973,11 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
   const [agencyContactOverride, setAgencyContactOverride] = useState<string | null>(null);
   // Track users granted admin permissions via the Principal-reassign flow (Principal implies admin).
   const [adminGrantOverrides, setAdminGrantOverrides] = useState<Set<string>>(new Set());
+  // Inline Admin-column overrides: lets the user click an Admin cell in the
+  // user table to toggle admin on/off per user without opening Edit User.
+  // Takes precedence over the raw `u.isAdmin` + Principal-reassignment grants
+  // when present; falls back to those when the user hasn't touched the cell.
+  const [inlineAdminOverrides, setInlineAdminOverrides] = useState<Map<string, boolean>>(new Map());
   // ── Documents tab state (demo only — files are mock entries; uploads add rows but don't store anything). ──
   type AgencyDocCategory = "bor" | "w9" | "license" | "agreement" | "other" | "eo";
   type AgencyDoc = { id: string; category: AgencyDocCategory; name: string; date: string; size?: string; archived?: boolean; trashed?: boolean };
@@ -1982,7 +2091,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
       { header: "First Name", key: "firstName", width: 16 },
       { header: "Last Name",  key: "lastName",  width: 16 },
       { header: "Admin",      key: "admin",     width: 10 },
-      { header: "Job Title",  key: "jobTitle",  width: 18 },
+      { header: "Job title",  key: "jobTitle",  width: 18 },
       { header: "Email",      key: "email",     width: 28 },
       { header: "Phone",      key: "phone",     width: 16 },
       { header: "Ext",        key: "ext",       width: 8  },
@@ -2099,6 +2208,56 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
     });
   const inactiveCount = mockAgencyUsers.filter(u => u.agencyId === agency.id && !removedUserIds.has(u.id) && inactiveUserIds.has(u.id)).length;
   const activeCount = mockAgencyUsers.filter(u => u.agencyId === agency.id && !removedUserIds.has(u.id) && !inactiveUserIds.has(u.id)).length;
+
+  // Mock roster that the legacy BTIS admin page would return for this
+  // agency. In production this comes from a legacy sync; here we fake
+  // ~18 brokers so the demo looks like a real import. Pre-flag
+  // duplicates against the current NL roster (same email → already in
+  // NorbieLink; skipped by default).
+  const legacyRoster: Array<{ id: string; name: string; email: string; isAdmin: boolean }> = [
+    { id: "l1",  name: "Adriana Padilla",   email: "adriana.padilla@btis.com",    isAdmin: true  },
+    { id: "l2",  name: "Alena Groth",       email: "alena.groth@btis.com",         isAdmin: false },
+    { id: "l3",  name: "Allyson Woody",     email: "allyson.woody@btis.com",       isAdmin: true  },
+    { id: "l4",  name: "Alyssa Mulder",     email: "alyssa.mulder@btis.com",       isAdmin: false },
+    { id: "l5",  name: "Amit K Gupta",      email: "amit.gupta@btis.com",          isAdmin: true  },
+    { id: "l6",  name: "Amy Allen",         email: "amy.allen@btis.com",           isAdmin: false },
+    { id: "l7",  name: "Amy Hadrick",       email: "amy.hadrick@btis.com",         isAdmin: false },
+    { id: "l8",  name: "Andrew Schultz",    email: "andrew.schultz@btis.com",      isAdmin: false },
+    { id: "l9",  name: "Angelica Calvo",    email: "angelica.calvo@btis.com",      isAdmin: true  },
+    { id: "l10", name: "Anil Kumar",        email: "anil.kumar@btis.com",          isAdmin: false },
+    { id: "l11", name: "Ben Carter",        email: "ben.carter@btis.com",          isAdmin: false },
+    { id: "l12", name: "Caroline Ng",       email: "caroline.ng@btis.com",         isAdmin: true  },
+    { id: "l13", name: "David Rossi",       email: "david.rossi@btis.com",         isAdmin: false },
+    { id: "l14", name: "Elena Vargas",      email: "elena.vargas@btis.com",        isAdmin: false },
+    { id: "l15", name: "Frank Oduya",       email: "frank.oduya@btis.com",         isAdmin: false },
+    { id: "l16", name: "Grace Liu",         email: "grace.liu@btis.com",           isAdmin: true  },
+    { id: "l17", name: "Henry Okafor",      email: "henry.okafor@btis.com",        isAdmin: false },
+    { id: "l18", name: "Ivy Robinson",      email: "ivy.robinson@btis.com",        isAdmin: false },
+    // "Jason Smith" matches the existing agency 1 Principal — same
+    // email, so the import flow flags it as a duplicate.
+    { id: "l19", name: "Jason Smith",       email: "jason@acmeins.com",            isAdmin: true  },
+  ];
+  const existingEmails = new Set(mockAgencyUsers.filter(u => u.agencyId === agency.id && !removedUserIds.has(u.id)).map(u => u.email.toLowerCase()));
+  const legacyRosterTagged = legacyRoster.map(u => ({ ...u, duplicate: existingEmails.has(u.email.toLowerCase()) }));
+  const legacyNewCount = legacyRosterTagged.filter(u => !u.duplicate).length;
+  const legacyDupCount = legacyRosterTagged.length - legacyNewCount;
+  const legacyRosterFiltered = legacyRosterTagged.filter(u => {
+    if (!legacyImportSearch) return true;
+    const q = legacyImportSearch.toLowerCase();
+    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
+  const openLegacyImport = () => {
+    // Default-select every non-duplicate user — the common path is "pull them all in".
+    setLegacyImportSelected(new Set(legacyRosterTagged.filter(u => !u.duplicate).map(u => u.id)));
+    setLegacyImportSearch("");
+    setLegacyImportOpen(true);
+  };
+  const closeLegacyImport = () => { setLegacyImportOpen(false); setLegacyImportSearch(""); };
+  const toggleLegacyUser = (id: string) => setLegacyImportSelected(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const fmtDate = (ts: string) => {
     const d = new Date(ts);
@@ -3045,6 +3204,61 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
           </div>
         </div>
       )}
+      {startQuoteAs && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          onClick={() => setStartQuoteAs(null)}
+          style={{ background: "rgba(0,0,0,0.45)" }}>
+          <div className="w-[460px] rounded-2xl p-6 shadow-2xl" onClick={e => e.stopPropagation()}
+            style={{ background: c.cardBg, border: `1px solid ${c.border}`, fontFamily: FONT }}>
+            <div className="flex items-start gap-4 mb-5">
+              <div className="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0"
+                style={{ background: "linear-gradient(135deg, rgba(92,46,212,0.14), rgba(166,20,195,0.14))" }}>
+                <QuoteIcon className="w-6 h-6" style={{ color: "#A614C3" }} strokeWidth={1.8} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[16px] font-bold mb-1.5" style={{ color: c.text }}>Start a quote as this user?</h3>
+                <p className="text-[12px] leading-relaxed" style={{ color: c.muted }}>
+                  You'll start a quote as{" "}
+                  <strong style={{ color: c.text, fontWeight: 700 }}>{startQuoteAs.name}</strong>
+                  {" "}on <strong style={{ color: c.text, fontWeight: 700 }}>{agency.name}</strong>. An "Acting as" badge stays in the top bar — click it to switch back any time.
+                </p>
+                <div className="mt-3 rounded-lg px-3 py-2 text-[12px] flex items-center gap-2"
+                  style={{ background: isDark ? "rgba(166,20,195,0.10)" : "#F9F4FC", color: c.text }}>
+                  <UserCircle className="w-4 h-4" style={{ color: "#A614C3" }} />
+                  <span style={{ fontWeight: 600 }}>{startQuoteAs.name}</span>
+                  <span style={{ color: c.muted }}>·</span>
+                  <span style={{ color: c.muted }} className="truncate">{startQuoteAs.email}</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button onClick={() => setStartQuoteAs(null)}
+                className="px-4 py-2 rounded-lg text-[12px] font-medium transition-all"
+                style={{ border: `1px solid ${c.borderStrong}`, color: c.text, background: "transparent" }}
+                onMouseEnter={e => (e.currentTarget.style.background = c.hoverBg)}
+                onMouseLeave={e => (e.currentTarget.style.background = "transparent")}>
+                Cancel
+              </button>
+              <button onClick={() => {
+                  const payload = {
+                    userName: startQuoteAs.name,
+                    userEmail: startQuoteAs.email,
+                    agencyName: agency.name,
+                    agencyCode: agency.code,
+                  };
+                  setStartQuoteAs(null);
+                  onStartImpersonation?.(payload);
+                }}
+                className="px-4 py-2 rounded-lg text-[12px] font-semibold text-white transition-opacity"
+                style={{ background: "linear-gradient(88.54deg, #5C2ED4 0.1%, #A614C3 63.88%)" }}
+                onMouseEnter={e => (e.currentTarget.style.opacity = "0.92")}
+                onMouseLeave={e => (e.currentTarget.style.opacity = "1")}>
+                Start Quote
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {removeUserConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6"
           onClick={() => setRemoveUserConfirm(null)}
@@ -3130,6 +3344,11 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
         style={{ height: 71, borderBottom: `0.87px solid ${isDark ? "rgba(255,255,255,0.08)" : "#E5E7EB"}` }}>
         <h1 className="text-[22px] font-normal" style={{ ...font, color: c.text }}>{pageTitleOverride ?? (viewMode === "client" ? "Admin" : "Agencies")}</h1>
       </div>
+
+        {/* License alert banner paused — see 2026-10-30 pivot to the Team
+            Setup prompt (owned by DashboardShell). Re-enable this slot when
+            the License expiration flow lands.
+            {viewMode === "client" && <LicenseAlertBanner isDark={isDark} />} */}
 
         {/* Back link — only useful in the internal staff view (the list is one level up).
             Hidden in client view because there's no list to return to. */}
@@ -3424,6 +3643,11 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
             </div>
           </InfoCard>
         </div>
+
+        {/* (License-expired banner removed from this detail surface on
+            2026-10-27 — phase 1 only covers the Add Agency NIPR check.
+            The dashboard-wide banner for existing expired agencies is
+            phase 2 scope, once the daily NIPR batch job is live.) */}
 
         {/* Tab bar */}
         <div className="flex items-center gap-1 mb-5 flex-shrink-0" style={{ borderBottom: `1px solid ${c.border}` }}>
@@ -3807,8 +4031,9 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
               </div>
             </div>
 
-            {/* Agency Address (secondary — can mirror the mailing
-                address via the "Same as Mailing Address" checkbox.) */}
+            {/* Agency Address (secondary — can mirror the mailing address
+                via the "Same as Mailing Address" checkbox. The label block
+                above holds the primary mailing address.) */}
             <div className="mb-6">
               <label style={{ ...labelStyle, marginBottom: 8 }}>Agency Address:</label>
               <div className="flex items-center gap-2 mb-3">
@@ -4048,15 +4273,12 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
               </div>
               <div>
                 <label style={labelStyle}>NPN:</label>
-                {/* Always locked — NPN is never user-typed, admin or
-                    client. Populated by a backend / NIPR source when
-                    wired up. Matches the Add Agency form treatment. */}
-                <div className="relative">
-                  <input value={eNpn || "—"} readOnly aria-readonly="true" title="NPN populated by backend / NIPR"
-                    style={{ ...inputStyle, paddingRight: 34, background: isDark ? "rgba(255,255,255,0.04)" : "#F9FAFB", color: c.muted, cursor: "not-allowed" }} />
-                  <Lock className="w-3.5 h-3.5 absolute pointer-events-none"
-                    style={{ right: 10, top: "50%", transform: "translateY(-50%)", color: c.muted }} />
-                </div>
+                {/* NPN is populated from NIPR on registration (two
+                    background calls — license#+state → NPN, then NPN →
+                    full detail). No one edits this on the UI, including
+                    Shannon's team — treated like Agency Code. Lock it
+                    for every viewer, not just clientMode. */}
+                <LockedInput value={eNpn || "—"} />
               </div>
             </div>
 
@@ -6325,15 +6547,21 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
               return s;
             };
             const ITC_AGENCY_MAP: Array<{ key: keyof ITCRecord; label: string; agencyValue: string }> = record ? [
-              { key: "name",           label: "Name",            agencyValue: effectiveAgency.name },
-              { key: "address",        label: "Address",         agencyValue: effectiveAgency.street },
-              { key: "city",           label: "City",            agencyValue: effectiveAgency.city },
-              { key: "state",          label: "State",           agencyValue: effectiveAgency.state },
-              { key: "zip",            label: "Zip",             agencyValue: effectiveAgency.zip },
-              { key: "telephone",      label: "Telephone",       agencyValue: effectiveAgency.phone },
-              { key: "email",          label: "Email",           agencyValue: effectiveAgency.contactEmail },
-              { key: "licenseNo",      label: "License No",      agencyValue: effectiveAgency.licenseNo },
-              { key: "licenseExpires", label: "License Expires", agencyValue: effectiveAgency.licenseExp },
+              { key: "name",            label: "Name",             agencyValue: effectiveAgency.name },
+              { key: "address",         label: "Address",          agencyValue: effectiveAgency.street },
+              { key: "city",            label: "City",             agencyValue: effectiveAgency.city },
+              { key: "state",           label: "State",            agencyValue: effectiveAgency.state },
+              { key: "zip",             label: "Zip",              agencyValue: effectiveAgency.zip },
+              { key: "telephone",       label: "Telephone",        agencyValue: effectiveAgency.phone },
+              { key: "email",           label: "Email",            agencyValue: effectiveAgency.contactEmail },
+              { key: "licenseNo",       label: "License No",       agencyValue: effectiveAgency.licenseNo },
+              { key: "licenseExpires",  label: "License Expires",  agencyValue: effectiveAgency.licenseExp },
+              // NPN removed from the review flow per 2026-10-27 meeting:
+              // it's auto-populated from NIPR in the background, never
+              // edited by agent or Shannon, so it skips Pending Updates
+              // entirely. See OVERRIDE_KEY_FOR_ITC for the full note.
+              { key: "eoPolicyNo",      label: "E&O Policy No",    agencyValue: effectiveAgency.eoPolicyNo },
+              { key: "eoPolicyExpires", label: "E&O Policy Expires", agencyValue: effectiveAgency.eoExp },
             ] : [];
             const pendingUpdates = record
               ? ITC_AGENCY_MAP
@@ -6388,8 +6616,10 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                     <svg className="w-5 h-5 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <defs>
                         <linearGradient id="alert-razz-pending" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="0">
-                          <stop offset="0%" stopColor="#5C2ED4" />
-                          <stop offset="100%" stopColor="#A614C3" />
+                          {/* Dark-mode razz needs lighter stops so the
+                              gradient doesn't disappear into #0F1120. */}
+                          <stop offset="0%" stopColor={isDark ? "#C9A6FF" : "#5C2ED4"} />
+                          <stop offset="100%" stopColor={isDark ? "#E68BF2" : "#A614C3"} />
                         </linearGradient>
                       </defs>
                       <circle cx="12" cy="12" r="10" stroke="url(#alert-razz-pending)" />
@@ -6399,7 +6629,9 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-semibold" style={{
                         ...font,
-                        backgroundImage: "linear-gradient(88.54deg, #5C2ED4 0.1%, #A614C3 63.88%)",
+                        backgroundImage: isDark
+                          ? "linear-gradient(88.54deg, #C9A6FF 0.1%, #E68BF2 63.88%)"
+                          : "linear-gradient(88.54deg, #5C2ED4 0.1%, #A614C3 63.88%)",
                         backgroundClip: "text",
                         WebkitBackgroundClip: "text",
                         WebkitTextFillColor: "transparent",
@@ -7797,7 +8029,263 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
 
         {/* ── Users tab ── */}
         {detailTab === "users" && (
-          <div className="flex flex-col" onClick={() => { setUserMenuId(null); setUserMenuPos(null); setJobTitleOpen(false); }}>
+          <>
+            {/* Spotlight dim/blur backdrop — ONLY on the transient attention
+                beat right after modal dismiss. Clicking anywhere clears the
+                spotlight; the coachmark banner itself stays as the persistent
+                entry (see render guarded on `coachmarkVisible` below). */}
+            {spotlightActive && (
+              <div
+                className="fixed inset-0"
+                onClick={() => dismissSpotlight()}
+                aria-label="Dismiss tip"
+                role="button"
+                tabIndex={-1}
+                style={{
+                  background: "rgba(0,0,0,0.35)",
+                  backdropFilter: "blur(2px)",
+                  WebkitBackdropFilter: "blur(2px)",
+                  zIndex: 40,
+                  cursor: "default",
+                  animation: "teamSetupSpotlightIn 220ms ease-out",
+                }}
+              />
+            )}
+            <div
+              className="flex flex-col"
+              onClick={() => { setUserMenuId(null); setUserMenuPos(null); setJobTitleOpen(false); }}
+            >
+            {/* Team-setup coachmark — PERSISTENT standing entry back into
+                bulk setup. Visible for the entire pending window (not just
+                the first-dismiss beat). On the transient `spotlightActive`
+                moment it lifts above the dim backdrop with a shadow; the
+                rest of the time it sits flush as a normal informational
+                banner matching the Legacy BTIS banner family. */}
+            {coachmarkVisible && (
+              <div
+                className="rounded-xl mb-4 overflow-hidden"
+                onClick={e => e.stopPropagation()}
+                style={{
+                  background: isDark ? "#161A33" : "#FFFFFF",
+                  border: `1px solid ${c.border}`,
+                  // Lift above the dim backdrop only while spotlight is on.
+                  position: spotlightActive ? "relative" : undefined,
+                  zIndex: spotlightActive ? 41 : undefined,
+                  boxShadow: spotlightActive
+                    ? (isDark
+                        ? "0 20px 48px rgba(0,0,0,0.45)"
+                        : "0 20px 48px rgba(0,0,0,0.12)")
+                    : undefined,
+                  transition: "box-shadow 220ms ease-out",
+                }}
+              >
+                {/* Grey header bar; the body below stays white so the
+                    cards and help buttons stand out. */}
+                <div className="flex items-center gap-3 px-4 py-3"
+                  style={{ background: isDark ? "#1E2240" : "#F3F4F6", borderBottom: teamTipOpen ? `1px solid ${c.border}` : "none" }}>
+                <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="team-coach-razz" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="0">
+                      <stop offset="0%" stopColor="#A614C3" />
+                      <stop offset="100%" stopColor="#A614C3" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" stroke="url(#team-coach-razz)" />
+                  <circle cx="9" cy="7" r="4" stroke="url(#team-coach-razz)" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" stroke="url(#team-coach-razz)" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" stroke="url(#team-coach-razz)" />
+                </svg>
+                <div className="flex-1 min-w-0">
+                  <button type="button" onClick={toggleTeamTip} aria-expanded={teamTipOpen}
+                    className="w-full flex items-center gap-2 text-left cursor-pointer"
+                    style={{ background: "transparent", border: "none", padding: 0 }}>
+                    <span className="text-[13px] font-semibold"
+                      style={{
+                        ...font,
+                        color: "#A614C3",
+                      }}>
+                      Managing your team
+                    </span>
+                    {!teamTipOpen && (
+                      <span className="text-[12px] truncate" style={{ ...font, color: isDark ? "#E5E7EB" : "#1F2937" }}>
+                        · Admin access, common questions and help
+                      </span>
+                    )}
+                    <ChevronDown className="w-4 h-4 ml-auto flex-shrink-0 transition-transform"
+                      style={{ color: isDark ? "#E5E7EB" : "#1F2937", transform: teamTipOpen ? "rotate(180deg)" : undefined }} />
+                  </button>
+                </div>
+                </div>
+                  {teamTipOpen && (<div className="px-4 pb-4">
+                  {/* Two access levels, shown as pictures not paragraphs:
+                      Admin unlocks every tile; everyone else gets one. */}
+                  {(() => {
+                    const RZ = "#A614C3";
+                    const muted = isDark ? "#E5E7EB" : "#1F2937";
+                    const adminPerms = ["Add, edit & remove users", "Make other Admins", "View statements & commissions"];
+                    const card = () => (
+                      <div className="rounded-xl p-3.5"
+                        style={{ background: isDark ? "rgba(255,255,255,0.04)" : "#FFFFFF", border: `1px solid ${c.border}` }}>
+                        <div className="text-[13px] font-bold" style={{ ...font, color: c.text }}>What&apos;s an Admin?</div>
+                        <div className="text-[11px] leading-snug mt-0.5" style={{ ...font, color: muted }}>Admins manage your team. Have as many as you need. Good picks: office manager, bookkeeper or principal.</div>
+                        <div className="grid grid-cols-1 gap-1.5 mt-2.5">
+                          {adminPerms.map(label => (
+                            <div key={label} className="rounded-lg px-2.5 py-2 flex items-center gap-2"
+                              style={{ background: isDark ? "rgba(255,255,255,0.06)" : "#F3F4F6" }}>
+                              <span className="text-[11px] font-semibold leading-tight flex-1" style={{ ...font, color: c.text }}>{label}</span>
+                              <Check className="w-3.5 h-3.5 flex-shrink-0" style={{ color: RZ }} strokeWidth={3} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                    const kbd = (node: React.ReactNode) => (
+                      <span className="inline-flex items-center justify-center rounded-md align-middle mx-0.5"
+                        style={{ minWidth: 20, height: 20, padding: "0 4px", background: isDark ? "rgba(255,255,255,0.08)" : "#FFFFFF", border: `1px solid ${c.border}`, color: c.text }}>{node}</span>
+                    );
+                    // FAQ accordion — one question open at a time.
+                    const B = (t: React.ReactNode) => <b style={{ color: c.text }}>{t}</b>;
+                    const dots = kbd(<MoreVertical className="w-3 h-3" />);
+                    const faq: { q: string; a: React.ReactNode }[] = [
+                      { q: "What happens after I add a user?",
+                        a: <>They get an {B("invitation email")}, then {B("verify with a code")} and they&apos;re ready to start.</> },
+                      { q: "Can I bulk upload users?",
+                        a: <>Yes. Click {B("Import Users")} and follow the instructions. For best results, click {B("Download Excel Template")} there first and fill it in.</> },
+                      { q: "They didn't get the invitation email",
+                        a: <>Ask them to check their {B("junk or spam")} folder. Still nothing? Click {dots} in their row → {B("Resend Invitation")}.</> },
+                      { q: "How do I make someone an Admin?",
+                        a: <>Click {kbd(<GradientUserCog size={12} />)} in their row. Click it again to turn Admin off.</> },
+                      { q: "How do I change someone's job title?",
+                        a: <>Click {dots} → {B("Edit User")} and pick from the {B("Job title")} dropdown.</> },
+                      { q: "Someone forgot their password or is locked out",
+                        a: <>Click {dots} → {B("Reset Password")} to email them a reset link, or {B("Unlock User")} if they&apos;re locked out.</> },
+                      { q: "Someone left the agency",
+                        a: <>Click {dots} → {B("Reassign Accounts")} to hand off their clients, then {B("Deactivate User")}.</> },
+                    ];
+                    return (<>
+                      {/* Side by side to keep the panel short: Admin on the
+                          left, questions on the right (stacks on narrow screens). */}
+                      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 mt-3 items-start" style={{ maxWidth: 980 }}>
+                      {/* Left: Admin card with More help under it, so both
+                          columns end at about the same height. */}
+                      <div className="flex flex-col gap-4 min-w-0">
+                      {card()}
+                      <div className="px-1">
+                        {/* Other ways to get help — for anyone who'd rather
+                            talk to a person, watch, or follow a guide. */}
+                        <div className="pb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ ...font, color: "#A614C3" }}>We&apos;re here to help</div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { label: "Schedule a call", Icon: CalendarDays, toast: { title: "Schedule a call", description: "Opens a calendar to book time with the support team." } },
+                            { label: "Watch the video", Icon: PlayCircle, toast: { title: "Watch the video", description: "Opens the 2-minute team setup walkthrough." } },
+                            { label: "View guide", Icon: ListChecks, toast: { title: "View guide", description: "Opens the written guide with screenshots." } },
+                          ].map(({ label, Icon, toast }) => (
+                            <button key={label} type="button" onClick={() => showToast(toast)}
+                              className="flex flex-col items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-center cursor-pointer transition-colors"
+                              style={{ background: "transparent", border: `1px solid ${c.border}` }}
+                              onMouseEnter={e => (e.currentTarget.style.borderColor = RZ)}
+                              onMouseLeave={e => (e.currentTarget.style.borderColor = c.border)}>
+                              <Icon className="w-4 h-4 flex-shrink-0" style={{ color: RZ }} strokeWidth={2} />
+                              <span className="text-[11.5px] font-semibold leading-tight" style={{ ...font, color: c.text }}>{label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      </div>
+                      {/* Plain list with divider lines — no card around it. */}
+                      <div className="px-4 py-3">
+                        <div className="pb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ ...font, color: "#A614C3" }}>Common questions</div>
+                        {faq.map((f, i) => (
+                          <div key={f.q} style={{ borderTop: `1px solid ${c.border}`, borderBottom: i === faq.length - 1 ? `1px solid ${c.border}` : undefined }}>
+                            <button type="button" aria-expanded={openFaq === f.q} onClick={() => setOpenFaq(openFaq === f.q ? null : f.q)}
+                              className="w-full flex items-center gap-2.5 px-1 py-2 cursor-pointer text-left"
+                              style={{ background: "transparent", border: "none" }}>
+                              <span className="text-[12px] font-semibold flex-1" style={{ ...font, color: c.text }}>{f.q}</span>
+                              <ChevronDown className="w-4 h-4 flex-shrink-0 transition-transform" style={{ color: muted, transform: openFaq === f.q ? "rotate(180deg)" : undefined }} />
+                            </button>
+                            {openFaq === f.q && (
+                              <div className="text-[11.5px] leading-relaxed pb-3 pl-1 pr-6" style={{ ...font, color: muted }}>{f.a}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      </div>
+                    </>);
+                  })()}
+                  </div>)}
+              </div>
+            )}
+            {/* Legacy BTIS auto-detect banner — shown when there are new
+                users on the legacy admin page that haven't been copied
+                to NorbieLink yet. External-admin only (clientMode); the
+                internal super-admin surface doesn't own user migration
+                for an agency, so this banner would just be noise there.
+                Matches the "Pending updates" banner style (neutral card
+                + razz-gradient title + razz-stroked icon) so it reads
+                as one of the standard alert rows. */}
+            {LEGACY_IMPORT_ENABLED && viewMode === "client" && !legacyBannerDismissed && legacyNewCount > 0 && (
+              <div className="rounded-xl p-4 mb-4 flex items-start gap-3"
+                style={{
+                  background: isDark ? "rgba(255,255,255,0.04)" : "#F9FAFB",
+                  border: `1px solid ${c.border}`,
+                }}>
+                <svg className="w-5 h-5 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="legacy-import-razz" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="0">
+                      <stop offset="0%" stopColor={isDark ? "#C9A6FF" : "#5C2ED4"} />
+                      <stop offset="100%" stopColor={isDark ? "#E68BF2" : "#A614C3"} />
+                    </linearGradient>
+                  </defs>
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="url(#legacy-import-razz)" />
+                  <polyline points="7 10 12 15 17 10" stroke="url(#legacy-import-razz)" />
+                  <line x1="12" x2="12" y1="15" y2="3" stroke="url(#legacy-import-razz)" />
+                </svg>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold"
+                    style={{
+                      ...font,
+                      backgroundImage: isDark
+                        ? "linear-gradient(88.54deg, #C9A6FF 0.1%, #E68BF2 63.88%)"
+                        : "linear-gradient(88.54deg, #5C2ED4 0.1%, #A614C3 63.88%)",
+                      backgroundClip: "text",
+                      WebkitBackgroundClip: "text",
+                      WebkitTextFillColor: "transparent",
+                    }}>
+                    We found {legacyRosterTagged.length} users in your legacy BTIS account
+                  </div>
+                  <div className="text-[12px] mt-0.5" style={{ ...font, color: c.muted }}>
+                    {legacyNewCount}{" "}haven&apos;t been added to NorbieLink yet
+                    {legacyDupCount > 0 ? ` (${legacyDupCount} already exist here)` : ""}. Import them in one click instead of re-entering by hand.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <button onClick={openLegacyImport}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold text-white rounded-lg transition-all whitespace-nowrap"
+                    style={{ ...font, background: btnGrad }}
+                    onMouseEnter={e => (e.currentTarget.style.filter = "brightness(1.08)")}
+                    onMouseLeave={e => (e.currentTarget.style.filter = "none")}>
+                    Review & import
+                  </button>
+                  {/* Dismiss — collapsed from a labeled "Not now" button into an
+                      icon-only X to match the Team Setup coachmark pattern and
+                      drop a redundant verbal control next to the primary CTA. */}
+                  <button
+                    onClick={() => setLegacyBannerDismissed(true)}
+                    aria-label="Dismiss legacy BTIS import prompt"
+                    className="flex-shrink-0 cursor-pointer self-start"
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      padding: 2,
+                      color: isDark ? "#8B8FA8" : "#9CA3AF",
+                      marginTop: 2,
+                      marginRight: -4,
+                    }}>
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
             {/* Toolbar */}
             <div className="flex items-center gap-2 mb-4 flex-shrink-0">
               <div className="flex items-stretch overflow-hidden transition-all"
@@ -7809,7 +8297,10 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                 <button className="px-5 text-[12px] font-semibold text-white flex-shrink-0"
                   style={{ background:btnGrad, fontFamily:FONT, borderRadius:"0 7px 7px 0" }}>Submit</button>
               </div>
-              <button className="flex items-center gap-1.5 text-[12px] font-semibold text-white transition-all flex-shrink-0"
+              <button
+                // While team setup is pending, a soft razz pulse points new
+                // admins at the one button they need.
+                className={`flex items-center gap-1.5 text-[12px] font-semibold text-white transition-all flex-shrink-0${teamSetupPending && viewMode === "client" ? " razz-pulse" : ""}`}
                 style={{ fontFamily:FONT, background:btnGrad, height:37, padding:"9px 16px", borderRadius:10, boxSizing:"border-box" as const }}
                 onMouseEnter={e=>(e.currentTarget.style.filter="brightness(1.1)")}
                 onMouseLeave={e=>(e.currentTarget.style.filter="none")}
@@ -7832,6 +8323,29 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                 onClick={e=>{e.stopPropagation();setImportUsersOpen(true);}}>
                 <Upload className="w-3.5 h-3.5" style={{ color: teal }} />Import Users
               </button>
+              {/* Legacy import button — available in BOTH views so super
+                  admin can still migrate on behalf of an agency. The
+                  auto-detect BANNER stays client-only (less useful as a
+                  nudge for internal staff), but the manual entry point
+                  is universal. Hidden while LEGACY_IMPORT_ENABLED is off. */}
+              {LEGACY_IMPORT_ENABLED && (
+              <button className="flex items-center gap-[10px] text-[12px] font-semibold transition-all flex-shrink-0"
+                style={{ fontFamily:FONT, height:37, padding:"9px 16px", borderRadius:"5.58px",
+                  border: isDark ? "1.04px solid rgba(255,255,255,0.15)" : "1.04px solid #E5E7EB",
+                  background: isDark
+                    ? "linear-gradient(180deg, rgba(255,255,255,0.10) -0.44%, rgba(192,192,192,0.10) 49.45%, rgba(172,172,172,0.10) 99.33%)"
+                    : "linear-gradient(180deg, rgba(255,255,255,0.1) -0.44%, rgba(192,192,192,0.1) 49.45%, rgba(172,172,172,0.1) 99.33%), #FFFFFF",
+                  color: c.text, boxSizing:"border-box" as const }}
+                onMouseEnter={e=>(e.currentTarget.style.background = isDark
+                  ? "linear-gradient(180deg, rgba(255,255,255,0.18) -0.44%, rgba(192,192,192,0.18) 49.45%, rgba(172,172,172,0.18) 99.33%)"
+                  : "linear-gradient(180deg, rgba(255,255,255,0.15) -0.44%, rgba(192,192,192,0.15) 49.45%, rgba(172,172,172,0.15) 99.33%), #F9FAFB")}
+                onMouseLeave={e=>(e.currentTarget.style.background = isDark
+                  ? "linear-gradient(180deg, rgba(255,255,255,0.10) -0.44%, rgba(192,192,192,0.10) 49.45%, rgba(172,172,172,0.10) 99.33%)"
+                  : "linear-gradient(180deg, rgba(255,255,255,0.1) -0.44%, rgba(192,192,192,0.1) 49.45%, rgba(172,172,172,0.1) 99.33%), #FFFFFF")}
+                onClick={e=>{e.stopPropagation(); openLegacyImport();}}>
+                <Download className="w-3.5 h-3.5" style={{ color: "#A614C3" }} />Import from Legacy
+              </button>
+              )}
               <div className="ml-auto flex items-center gap-2">
                 {/* Archive toggle removed — the "Deactivate User" action now permanently removes
                     the user (after reassigning their accounts) instead of moving them to an
@@ -7840,7 +8354,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                 {(() => {
                   const cols: { label: string; get: (u: typeof agencyUsers[number]) => string }[] = [
                     { label: "Name",      get: u => u.name },
-                    { label: "Job Title", get: u => u.jobTitle },
+                    { label: "Job title", get: u => u.jobTitle },
                     { label: "Email",     get: u => u.email },
                     { label: "Phone",     get: u => u.phone || "" },
                     { label: "Ext",       get: u => u.ext || "" },
@@ -8057,11 +8571,47 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                         <div className="text-[13px] font-semibold truncate" style={{ fontFamily:FONT, color:c.text }}>{u.name}</div>
                       </div>
 
-                      {/* Admin — render gear icon when the user has admin permissions (including auto-grants from Principal reassignment). */}
-                      <div className="flex items-center justify-center">
-                        {(u.isAdmin || adminGrantOverrides.has(u.id))
-                          ? <GradientUserCog size={18} />
-                          : <span className="text-[13px]" style={{ fontFamily: FONT, color: c.muted }}>—</span>}
+                      {/* Admin — inline toggle button. Click to flip admin
+                          on/off for this user without opening Edit User.
+                          `inlineAdminOverrides` wins when present; otherwise
+                          we fall back to the raw `u.isAdmin` + any grant
+                          that came from a Principal reassignment. */}
+                      <div className="flex items-center justify-center" onClick={e => e.stopPropagation()}>
+                        {(() => {
+                          const effectiveIsAdmin = inlineAdminOverrides.has(u.id)
+                            ? !!inlineAdminOverrides.get(u.id)
+                            : (u.isAdmin || adminGrantOverrides.has(u.id));
+                          const toggle = () => {
+                            setInlineAdminOverrides(prev => {
+                              const next = new Map(prev);
+                              next.set(u.id, !effectiveIsAdmin);
+                              return next;
+                            });
+                          };
+                          return (
+                            <button
+                              type="button"
+                              onClick={toggle}
+                              aria-label={effectiveIsAdmin ? `Revoke admin from ${u.name}` : `Grant admin to ${u.name}`}
+                              aria-pressed={effectiveIsAdmin}
+                              title={effectiveIsAdmin ? "Admin — click to revoke" : "Not admin — click to grant"}
+                              className="flex items-center justify-center rounded-md transition-all cursor-pointer"
+                              style={{
+                                width: 32,
+                                height: 32,
+                                background: "transparent",
+                                border: "none",
+                                padding: 0,
+                              }}
+                              onMouseEnter={e => (e.currentTarget.style.background = c.hoverBg)}
+                              onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
+                            >
+                              {effectiveIsAdmin
+                                ? <GradientUserCog size={18} />
+                                : <span className="text-[13px]" style={{ fontFamily: FONT, color: c.muted }}>—</span>}
+                            </button>
+                          );
+                        })()}
                       </div>
 
                       {/* Job title */}
@@ -8114,7 +8664,12 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                         {userMenuId === u.id && userMenuPos && (() => {
                           const isInactive = inactiveUserIds.has(u.id);
                           const isLocked = lockedUserIds.has(u.id);
-                          const base = isInactive ? [] : ["Edit User", "Reset Password", "Reassign Accounts"];
+                          // "Start a Quote" is an internal-staff shortcut: lets BTIS users
+                          // open the Quotes flow acting as this external user, instead of
+                          // having to log out and sign back in under their account.
+                          // Only shown in internal view and only for active users.
+                          const impersonate = viewMode === "internal" && !isInactive ? ["Start a Quote"] : [];
+                          const base = isInactive ? [] : [...impersonate, "Edit User", "Resend Invitation", "Reset Password", "Reassign Accounts"];
                           // Unlock User and Deactivate User both go to the bottom of the menu
                           // because they're rarer / heavier-weight actions. Unlock specifically
                           // is most often disabled (only meaningful when the account is locked),
@@ -8134,14 +8689,17 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                                 disabled={isUnlockDisabled}
                                 title={isUnlockDisabled ? "Account is currently active — nothing to unlock." : undefined}
                                 style={{ fontFamily:FONT,
-                                  color: isUnlockDisabled ? c.muted : action==="Remove"?"#EF4444":action==="Reactivate"?"#73C9B7":c.text,
+                                  color: isUnlockDisabled ? c.muted : action==="Remove"?"#EF4444":action==="Reactivate"?"#73C9B7":action==="Start a Quote"?"#A614C3":c.text,
+                                  fontWeight: action === "Start a Quote" ? 600 : undefined,
                                   cursor: isUnlockDisabled ? "not-allowed" : "pointer",
                                   opacity: isUnlockDisabled ? 0.55 : 1 }}
                                 onMouseEnter={e=>{ if (!isUnlockDisabled) e.currentTarget.style.background=c.hoverBg; }}
                                 onMouseLeave={e=>(e.currentTarget.style.background="transparent")}
                                 onClick={() => {
                                   if (isUnlockDisabled) return;
-                                  if (action === "Edit User") {
+                                  if (action === "Start a Quote") {
+                                    setStartQuoteAs({ id: u.id, name: u.name, email: u.email });
+                                  } else if (action === "Edit User") {
                                     const parts = u.name.trim().split(/\s+/);
                                     setAuFirstName(parts[0] || "");
                                     setAuLastName(parts.slice(1).join(" "));
@@ -8158,6 +8716,11 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                                     setAuState("");
                                     setAuZip("");
                                     setEditUserId(u.id);
+                                  } else if (action === "Resend Invitation") {
+                                    showToast({
+                                      title: "Invitation resent",
+                                      description: `A new invitation email was sent to ${u.email}.`,
+                                    });
                                   } else if (action === "Reset Password") {
                                     showToast({
                                       title: "Password reset link sent",
@@ -8223,6 +8786,13 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
               </div>
             </div>
           </div>
+            <style>{`
+              @keyframes teamSetupSpotlightIn {
+                from { opacity: 0; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
+                to   { opacity: 1; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+              }
+            `}</style>
+          </>
         )}
 
       {/* ── Add/Edit User Modal ── */}
@@ -8333,7 +8903,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                 {/* Row: Job Title + Status */}
                 <div className="flex gap-3">
                   <div className="flex-1 relative">
-                    <label className="block text-[13px] font-medium mb-1.5" style={labelStyle}>Job Title</label>
+                    <label className="block text-[13px] font-medium mb-1.5" style={labelStyle}>Job title</label>
                     <DropTrigger label={auJobTitle} open={auJobOpen} onClick={()=>{ setAuJobOpen(!auJobOpen); setAuStatusOpen(false); setAuStateOpen(false); }} />
                     {auJobOpen && <DropList items={JOB_TITLES} selected={auJobTitle} onSelect={v=>{setAuJobTitle(v);setAuJobOpen(false);}} disabledReasons={jobTitleDisabled} />}
                   </div>
@@ -8437,6 +9007,9 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                         return s;
                       });
                       showToast({ title: "User updated", description: `${auFirstName} ${auLastName} saved.` });
+                    } else if (newAgency && teamSetupPending) {
+                      // Flow A: the first invitation sent completes team setup.
+                      onCompleteTeamSetup?.();
                     }
                     closeModal();
                     closeAll();
@@ -8830,6 +9403,163 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
         );
       })()}
 
+      {/* Renew License modal removed on 2026-10-27 — see state comment in AgencyDetailView for context. */}
+
+      {/* ── Import from Legacy Modal ── */}
+      {legacyImportOpen && (() => {
+        const selectableIds = legacyRosterTagged.filter(u => !u.duplicate).map(u => u.id);
+        const allSelected = selectableIds.length > 0 && selectableIds.every(id => legacyImportSelected.has(id));
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.45)" }} onClick={closeLegacyImport}>
+            <div className="rounded-2xl w-[720px] max-w-[95vw] max-h-[85vh] overflow-hidden flex flex-col"
+              style={{ background: isDark ? "#1E2240" : "#fff", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}
+              onClick={e => e.stopPropagation()}>
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 pt-6 pb-4">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className="flex items-center justify-center flex-shrink-0 rounded-lg"
+                    style={{ width: 48, height: 48, background: isDark ? "rgba(201,166,255,0.22)" : "rgba(166,20,195,0.10)" }}>
+                    <Download className="w-[22px] h-[22px]" style={{ color: isDark ? "#E6B8FF" : "#A614C3" }} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-[18px] font-bold" style={{ ...font, color: c.text }}>Import users from legacy BTIS</h3>
+                    <p className="text-[12.5px] mt-0.5" style={{ ...font, color: c.muted }}>
+                      Pulled users from <span className="font-semibold" style={{ color: c.text }}>BTIS Internal · {agency.code}</span>. Select who to copy over.
+                    </p>
+                  </div>
+                </div>
+                <button onClick={closeLegacyImport} className="p-1.5 rounded-md transition-colors flex-shrink-0" style={{ color: c.muted }}
+                  onMouseEnter={e => { e.currentTarget.style.background = c.hoverBg; e.currentTarget.style.color = c.text; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = c.muted; }}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Inset divider — stops short of the modal edges on both
+                  sides so the rule doesn't look soldered to the frame. */}
+              <div style={{ height: 1, background: isDark ? "rgba(255,255,255,0.08)" : "#F3F4F6", marginLeft: 24, marginRight: 24 }} />
+
+              {/* Search + select-all row. Both controls are forced to the
+                  same 34px height so the input and button line up. */}
+              <div className="flex items-center gap-3 px-6 py-3">
+                <div className="flex-1 relative" style={{ height: 34 }}>
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: c.muted }} />
+                  <input value={legacyImportSearch} onChange={e => setLegacyImportSearch(e.target.value)}
+                    placeholder="Search name or email…"
+                    className="w-full outline-none text-[13px]"
+                    style={{ ...font, color: c.text, background: isDark ? "rgba(255,255,255,0.04)" : "#F9FAFB", border: `1px solid ${c.border}`, borderRadius: 8, padding: "0 10px 0 32px", height: 34, boxSizing: "border-box" }} />
+                </div>
+                <button onClick={() => setLegacyImportSelected(allSelected ? new Set() : new Set(selectableIds))}
+                  className="text-[12px] font-semibold px-4 rounded-md transition-all whitespace-nowrap"
+                  style={{
+                    ...font,
+                    color: isDark ? "#E6B8FF" : "#A614C3",
+                    border: isDark ? "1.04px solid rgba(255,255,255,0.15)" : "1.04px solid #E5E7EB",
+                    background: isDark
+                      ? "linear-gradient(180deg, rgba(255,255,255,0.10) -0.44%, rgba(192,192,192,0.10) 49.45%, rgba(172,172,172,0.10) 99.33%)"
+                      : "linear-gradient(180deg, rgba(255,255,255,0.1) -0.44%, rgba(192,192,192,0.1) 49.45%, rgba(172,172,172,0.1) 99.33%), #FFFFFF",
+                    height: 34,
+                    boxSizing: "border-box",
+                  }}
+                  onMouseEnter={e => (e.currentTarget.style.background = isDark
+                    ? "linear-gradient(180deg, rgba(255,255,255,0.18) -0.44%, rgba(192,192,192,0.18) 49.45%, rgba(172,172,172,0.18) 99.33%)"
+                    : "linear-gradient(180deg, rgba(255,255,255,0.15) -0.44%, rgba(192,192,192,0.15) 49.45%, rgba(172,172,172,0.15) 99.33%), #F9FAFB")}
+                  onMouseLeave={e => (e.currentTarget.style.background = isDark
+                    ? "linear-gradient(180deg, rgba(255,255,255,0.10) -0.44%, rgba(192,192,192,0.10) 49.45%, rgba(172,172,172,0.10) 99.33%)"
+                    : "linear-gradient(180deg, rgba(255,255,255,0.1) -0.44%, rgba(192,192,192,0.1) 49.45%, rgba(172,172,172,0.1) 99.33%), #FFFFFF")}>
+                  {allSelected ? "Clear all" : "Select all new"}
+                </button>
+              </div>
+
+              <div style={{ height: 1, background: isDark ? "rgba(255,255,255,0.08)" : "#F3F4F6", marginLeft: 24, marginRight: 24 }} />
+
+              {/* List */}
+              <div className="overflow-y-auto flex-1" style={{ minHeight: 0 }}>
+                {legacyRosterFiltered.length === 0 ? (
+                  <div className="py-12 text-center text-[13px]" style={{ ...font, color: c.muted }}>No users match &ldquo;{legacyImportSearch}&rdquo;.</div>
+                ) : legacyRosterFiltered.map((u, i, arr) => {
+                  const checked = legacyImportSelected.has(u.id);
+                  const disabled = u.duplicate;
+                  const isLast = i === arr.length - 1;
+                  return (
+                    <label key={u.id}
+                      className={`flex items-center gap-3 px-6 py-3 transition-colors ${disabled ? "" : "cursor-pointer"}`}
+                      style={{
+                        // Inset bottom border — skipped on the last row
+                        // so the list doesn't double up against the
+                        // footer divider.
+                        boxShadow: isLast ? "none" : `inset 0 -1px 0 ${isDark ? "rgba(255,255,255,0.08)" : "#F3F4F6"}`,
+                        marginLeft: 24, marginRight: 24, paddingLeft: 0, paddingRight: 0,
+                        background: disabled ? (isDark ? "rgba(255,255,255,0.02)" : "#FAFAFA") : "transparent",
+                        opacity: disabled ? 0.6 : 1,
+                      }}
+                      onMouseEnter={e => { if (!disabled) e.currentTarget.style.background = isDark ? "rgba(255,255,255,0.03)" : "#FAFAFB"; }}
+                      onMouseLeave={e => { if (!disabled) e.currentTarget.style.background = "transparent"; }}>
+                      <Checkbox checked={checked} onClick={() => { if (!disabled) toggleLegacyUser(u.id); }} />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-semibold truncate" style={{ ...font, color: c.text }}>{u.name}</span>
+                          {u.isAdmin && (
+                            <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                              style={{ ...font, color: isDark ? "#86EFAC" : "#15803D", background: isDark ? "rgba(34,197,94,0.18)" : "rgba(34,197,94,0.10)" }}>
+                              Admin
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11.5px] truncate" style={{ ...font, color: c.muted }}>{u.email}</div>
+                      </div>
+                      {u.duplicate && (
+                        <span className="text-[11px] font-medium px-2 py-1 rounded flex items-center gap-1 flex-shrink-0"
+                          style={{ ...font, color: c.muted, background: isDark ? "rgba(255,255,255,0.05)" : "#F3F4F6" }}>
+                          <Check className="w-3 h-3" strokeWidth={2.5} />
+                          Already in NorbieLink
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div style={{ height: 1, background: isDark ? "rgba(255,255,255,0.08)" : "#F3F4F6", marginLeft: 24, marginRight: 24 }} />
+
+              {/* Footer */}
+              <div className="px-6 py-4 flex items-center justify-between flex-shrink-0">
+                <span className="text-[12px]" style={{ ...font, color: c.muted }}>
+                  <span className="font-semibold" style={{ color: c.text }}>{legacyImportSelected.size}</span> of {legacyNewCount} selected
+                  {legacyDupCount > 0 ? ` · ${legacyDupCount} duplicate${legacyDupCount === 1 ? "" : "s"} skipped` : ""}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button onClick={closeLegacyImport}
+                    className="px-4 py-2 text-[12px] font-semibold rounded-md transition-colors"
+                    style={{ ...font, color: c.text, background: "transparent", border: `1px solid ${c.border}` }}
+                    onMouseEnter={e => (e.currentTarget.style.background = c.hoverBg)}
+                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}>
+                    Cancel
+                  </button>
+                  <button
+                    disabled={legacyImportSelected.size === 0}
+                    onClick={() => {
+                      const count = legacyImportSelected.size;
+                      closeLegacyImport();
+                      setLegacyBannerDismissed(true);
+                      showToast({
+                        title: `${count} ${count === 1 ? "user" : "users"} imported`,
+                        description: `Each will receive an invite email to finish setting up their NorbieLink account.`,
+                      });
+                    }}
+                    className="px-4 py-2 text-[12px] font-semibold text-white rounded-md transition-all"
+                    style={{ ...font, background: btnGrad, opacity: legacyImportSelected.size === 0 ? 0.5 : 1, cursor: legacyImportSelected.size === 0 ? "not-allowed" : "pointer" }}
+                    onMouseEnter={e => { if (legacyImportSelected.size > 0) e.currentTarget.style.filter = "brightness(1.08)"; }}
+                    onMouseLeave={e => (e.currentTarget.style.filter = "none")}>
+                    Import {legacyImportSelected.size || ""} {legacyImportSelected.size === 1 ? "user" : "users"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ── Import Users Modal ── */}
       {importUsersOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background:"rgba(0,0,0,0.45)" }}
@@ -8927,7 +9657,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                   <table className="text-[11px]" style={{ fontFamily:FONT, borderCollapse:"separate", borderSpacing:0, width:"100%" }}>
                     <thead>
                       <tr style={{ background:isDark?"rgba(255,255,255,0.04)":"#FAFAFB" }}>
-                        {["First Name","Last Name","Admin","Job Title","Email","Phone","Ext","Address"].map((h, i) => (
+                        {["First Name","Last Name","Admin","Job title","Email","Phone","Ext","Address"].map((h, i) => (
                           <th key={h} className="text-left px-3 py-2 font-semibold whitespace-nowrap" style={{ color:c.muted, borderBottom:`1px solid ${c.border}`, borderRight: i < 7 ? `1px solid ${c.border}` : "none" }}>
                             {h}
                           </th>
@@ -8958,7 +9688,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                     <span className="font-mono" style={{ color:"#A614C3" }}>Yes / No</span>
                   </div>
                   <div className="flex items-baseline gap-2 text-[11px]" style={{ fontFamily:FONT }}>
-                    <span className="flex-shrink-0 w-[60px]" style={{ color:c.muted }}>Job Title</span>
+                    <span className="flex-shrink-0 w-[60px]" style={{ color:c.muted }}>Job title</span>
                     <span className="font-mono" style={{ color:"#A614C3" }}>{JOB_TITLES.join(" / ")}</span>
                   </div>
                 </div>
@@ -9062,7 +9792,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                   { value: "lastName",  label: "Last Name" },
                   { value: "email",     label: "Email" },
                   { value: "admin",     label: "Admin (Yes/No)" },
-                  { value: "jobTitle",  label: "Job Title" },
+                  { value: "jobTitle",  label: "Job title" },
                   { value: "phone",     label: "Phone" },
                   { value: "ext",       label: "Ext" },
                   { value: "address",   label: "Address (optional)" },
@@ -9224,7 +9954,7 @@ function AgencyDetailView({ agency, isDark, onBack, c, btnGrad, stars, onToggleS
                   { key: "firstName", label: "First Name", required: true,  width: 120, kind: "text" },
                   { key: "lastName",  label: "Last Name",  required: true,  width: 120, kind: "text" },
                   { key: "admin",     label: "Admin",      required: true,  width: 90,  kind: "select", options: ["Yes", "No"] as const },
-                  { key: "jobTitle",  label: "Job Title",  required: true,  width: 145, kind: "select", options: JOB_TITLES },
+                  { key: "jobTitle",  label: "Job title",  required: true,  width: 145, kind: "select", options: JOB_TITLES },
                   { key: "email",     label: "Email",      required: true,  width: 200, kind: "text" },
                   { key: "phone",     label: "Phone",      required: true,  width: 130, kind: "text" },
                   { key: "ext",       label: "Ext",        required: false, width: 70,  kind: "text" },
@@ -10555,7 +11285,9 @@ function AddAgencyForm({ isDark, onSaveForLater, onDiscard, initialDraft, c, btn
             <div />
           </div>
 
-          {/* License + Expiry + NPN */}
+          {/* License + Expiry + NPN. NIPR verify flow pulled on 2026-11-02 —
+              fields are back to plain manual entry; re-add verify + lock
+              treatment when the Phase 1 NIPR integration ships. */}
           <div className="grid grid-cols-3 gap-6 mb-6">
             <div>
               <label style={labelStyle}>License Number:</label>
@@ -10673,9 +11405,16 @@ function AddAgencyForm({ isDark, onSaveForLater, onDiscard, initialDraft, c, btn
               onMouseLeave={e => (e.currentTarget.style.background = "transparent")}>
               Discard
             </button>
-            <button onClick={handleSubmit}
+            <button
+              onClick={() => handleSubmit()}
               className="text-[13px] font-semibold text-white transition-all"
-              style={{ ...font, background: btnGrad, padding:"10px 24px", borderRadius:"5.58px" }}
+              style={{
+                ...font,
+                background: btnGrad,
+                padding: "10px 24px",
+                borderRadius: "5.58px",
+                cursor: "pointer",
+              }}
               onMouseEnter={e => (e.currentTarget.style.filter = "brightness(1.10)")}
               onMouseLeave={e => (e.currentTarget.style.filter = "none")}>
               Submit
@@ -10809,7 +11548,7 @@ function AddAgencyForm({ isDark, onSaveForLater, onDiscard, initialDraft, c, btn
 }
 
 /* ─── Component ─────────────────────────────────────────────────────────── */
-export default function Agencies({ isDark, clientMode = false, initialTab, pageTitleOverride }: { isDark: boolean; clientMode?: boolean; initialTab?: DetailTab; pageTitleOverride?: string }) {
+export default function Agencies({ isDark, clientMode = false, initialTab, pageTitleOverride, spotlightUsers = false, onSpotlightConsumed, spotlightActive = false, onSpotlightDismiss, teamSetupPending = false, onOpenTeamSetup, onCompleteTeamSetup, onStartImpersonation, newAgency = false }: { isDark: boolean; clientMode?: boolean; initialTab?: DetailTab; pageTitleOverride?: string; spotlightUsers?: boolean; onSpotlightConsumed?: () => void; spotlightActive?: boolean; onSpotlightDismiss?: () => void; teamSetupPending?: boolean; onOpenTeamSetup?: () => void; onCompleteTeamSetup?: () => void; onStartImpersonation?: (payload: { userName: string; userEmail: string; agencyName: string; agencyCode: string }) => void; newAgency?: boolean }) {
   const [search, setSearch]           = useState("");
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("All");
   // Per-tab card-selection state — used to visually pin the active stat card
@@ -10849,7 +11588,7 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
   const [agenciesHiddenCols, setAgenciesHiddenCols] = useState<Set<string>>(new Set());
   const USERS_COLS: Array<{ key: string; label: string }> = [
     { key: "admin",    label: "Admin"     },
-    { key: "jobTitle", label: "Job Title" },
+    { key: "jobTitle", label: "Job title" },
     { key: "email",    label: "Email"     },
     { key: "phone",    label: "Phone"     },
     { key: "ext",      label: "Ext"       },
@@ -10911,7 +11650,12 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
   // Lifted from AgencyDetailView so deactivations propagate to the All Users tab in the main view.
   const [inactiveUserIds, setInactiveUserIds] = useState<Set<string>>(new Set());
   const [statusInactiveUserIds, setStatusInactiveUserIds] = useState<Set<string>>(new Set());
-  const [removedUserIds,  setRemovedUserIds]  = useState<Set<string>>(new Set());
+  // New agency (mock): only the primary contact exists yet, so the client's
+  // own agency starts with every other user hidden from the Users tab.
+  const [removedUserIds,  setRemovedUserIds]  = useState<Set<string>>(() =>
+    newAgency
+      ? new Set(mockAgencyUsers.filter(u => u.agencyId === "1" && u.id !== "u1").map(u => u.id))
+      : new Set());
   const [allUsersShowInactive, setAllUsersShowInactive] = useState(false);
   // Book Roll state: maps source agency id to the target agency code + effective date.
   // Used to flip the source agency's display to Unappointed (reason: Sold, soldTo: <code>).
@@ -11154,7 +11898,7 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
       const allCols: Array<{ key: string; label: string; get: (u: typeof mockAgencyUsers[number]) => string }> = [
         { key: "name",     label: "Name",      get: u => u.name },
         { key: "admin",    label: "Admin",     get: u => u.isAdmin ? "Yes" : "No" },
-        { key: "jobTitle", label: "Job Title", get: u => u.jobTitle },
+        { key: "jobTitle", label: "Job title", get: u => u.jobTitle },
         { key: "email",    label: "Email",     get: u => u.email },
         { key: "phone",    label: "Phone",     get: u => u.phone },
         { key: "ext",      label: "Ext",       get: u => u.ext || "" },
@@ -11315,7 +12059,7 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
       const allCols: Array<{ key: string; label: string; get: (u: typeof mockAgencyUsers[number]) => string }> = [
         { key: "name",     label: "Name",      get: u => u.name },
         { key: "admin",    label: "Admin",     get: u => u.isAdmin ? "Yes" : "No" },
-        { key: "jobTitle", label: "Job Title", get: u => u.jobTitle },
+        { key: "jobTitle", label: "Job title", get: u => u.jobTitle },
         { key: "email",    label: "Email",     get: u => u.email },
         { key: "phone",    label: "Phone",     get: u => u.phone },
         { key: "ext",      label: "Ext",       get: u => u.ext || "" },
@@ -11463,6 +12207,14 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
         allAgencies={allAgencies}
         itcRecords={itcRecords}
         setItcRecords={setItcRecords}
+        spotlightUsers={spotlightUsers}
+        onSpotlightConsumed={onSpotlightConsumed}
+        spotlightActive={spotlightActive}
+        onSpotlightDismiss={onSpotlightDismiss}
+        teamSetupPending={teamSetupPending}
+        onOpenTeamSetup={onOpenTeamSetup}
+        onCompleteTeamSetup={onCompleteTeamSetup}
+        newAgency={newAgency}
       />
     );
   }
@@ -11495,6 +12247,7 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
           setSelectedAgency(getDetail(target));
           setSelectedAgencyTab(tab);
         }}
+        onStartImpersonation={onStartImpersonation}
       />
     );
   }
@@ -12938,7 +13691,7 @@ export default function Agencies({ isDark, clientMode = false, initialTab, pageT
                     <button onClick={e => { e.stopPropagation(); setAllUsersJobOpen(o => !o); }}
                       className="flex items-center gap-1 select-none cursor-pointer text-[11px] font-bold uppercase tracking-wider"
                       style={{ fontFamily: FONT, color: allUsersJobFilter.size > 0 ? "#A614C3" : c.muted }}>
-                      Job Title<ChevronDown className="w-3 h-3 ml-0.5" />
+                      Job title<ChevronDown className="w-3 h-3 ml-0.5" />
                     </button>
                     {allUsersJobOpen && (
                       <div className="absolute left-0 top-8 z-30 w-[240px] rounded-xl shadow-xl overflow-hidden normal-case tracking-normal"

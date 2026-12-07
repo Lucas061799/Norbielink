@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Lightbulb, ClipboardCheck, ChevronRight, Sparkles, ExternalLink, X, User, Home, Key, HeartHandshake, Trophy, Heart, Briefcase } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import TeamSetupBanner from "@/components/TeamSetupBanner";
 
 // 3×3 dot grid — the "apps" affordance shown in the design; lucide's LayoutGrid
 // is 4 squares (2×2), not what we want here.
@@ -22,6 +23,12 @@ function DotGridIcon({ className, color }: { className?: string; color: string }
 
 interface MarketplaceProps {
   isDark?: boolean;
+  // Team Setup prompt plumbing — the shell owns the state (modal / banner /
+  // bell), the Marketplace just renders the banner slot and reports clicks.
+  teamSetupBannerVisible?: boolean;
+  onOpenTeamSetup?: () => void;
+  onDismissTeamSetupBanner?: () => void;
+  onTeamSetupJustMe?: () => void;
 }
 
 // Left-column tiles. `icon` is the base filename in /public/insurance-icons/;
@@ -156,7 +163,7 @@ const EMPTY_STATE_COPY: Record<"All" | PromoCategory, string> = {
   Learning:   "New training dropping soon",
 };
 
-export default function Marketplace({ isDark = false }: MarketplaceProps) {
+export default function Marketplace({ isDark = false, teamSetupBannerVisible = false, onOpenTeamSetup, onDismissTeamSetupBanner, onTeamSetupJustMe }: MarketplaceProps) {
   const text     = isDark ? "#F9FAFB" : "#1F2937";
   const heading  = isDark ? "#F9FAFB" : "#2D3653";
   const muted    = isDark ? "#8B8FA8" : "#6B7280";
@@ -203,6 +210,19 @@ export default function Marketplace({ isDark = false }: MarketplaceProps) {
       >
         <h1 className="text-[22px] font-normal" style={{ color: heading }}>Marketplace</h1>
       </div>
+
+      {/* Team Setup banner — fallback surface for the first-run prompt once
+          the modal is dismissed. The shell owns the state; the Marketplace
+          just renders a slot. The TopBar bell carries a mirror entry so the
+          user can still get back to the modal after this banner is dismissed. */}
+      {teamSetupBannerVisible && (
+        <TeamSetupBanner
+          isDark={isDark}
+          onOpen={() => onOpenTeamSetup?.()}
+          onDismiss={() => onDismissTeamSetupBanner?.()}
+          onJustMe={onTeamSetupJustMe}
+        />
+      )}
 
       {/* Two-column layout — column widths follow the Figma 888 : 600 ratio
           (≈ 1.48 : 1) so the grid and the right rail stay proportional at any width.
@@ -275,7 +295,13 @@ export default function Marketplace({ isDark = false }: MarketplaceProps) {
                 <button
                   key={cat.label}
                   onClick={
-                    cat.label === "Inland Marine"   ? () => setInlandOpen(true)
+                    // External LOB shop apps open in a new tab so the
+                    // Norbielink workspace stays put underneath.
+                    cat.label === "Contractor General Liability" ? () => window.open("https://con-gl.vercel.app/", "_blank", "noopener,noreferrer")
+                    : cat.label === "Worker's Comp" ? () => window.open("https://workers-comp.vercel.app/", "_blank", "noopener,noreferrer")
+                    : cat.label === "Commercial Auto" ? () => window.open("https://commercial-auto-app.vercel.app/", "_blank", "noopener,noreferrer")
+                    : cat.label === "Non-Contractors GL/BOP" ? () => window.open("https://gl-bop-app.vercel.app/", "_blank", "noopener,noreferrer")
+                    : cat.label === "Inland Marine"   ? () => window.open("https://inlandmarine.vercel.app/review", "_blank", "noopener,noreferrer")
                     : cat.label === "Personal Lines" ? () => setPersonalOpen(true)
                     : cat.label === "Non-Profit Risks" ? () => setAffinityOpen(true)
                     : cat.label === "Builders Risk" ? () => setBuildersOpen(true)
