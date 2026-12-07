@@ -11,7 +11,6 @@ import Endorsements from "@/components/Endorsements";
 import Marketplace from "@/components/Marketplace";
 import Website from "@/components/Website";
 import Pricing from "@/components/Pricing";
-import Reports from "@/components/Reports";
 import TeamSetupModal from "@/components/TeamSetupModal";
 import NewAgencyTeamModal from "@/components/NewAgencyTeamModal";
 import TeamSetupDismissToast from "@/components/TeamSetupDismissToast";
@@ -304,8 +303,6 @@ export default function DashboardShell({ children, pageTitle }: DashboardShellPr
         return <Policies isDark={darkMode} />;
       case "Endorsements":
         return <Endorsements isDark={darkMode} />;
-      case "Reports":
-        return <Reports isDark={darkMode} onNavigate={setActivePage} />;
       case "Pricing":
       case "Pricing · Phase 2":
         return <Pricing isDark={darkMode} phase={2} />;
@@ -354,7 +351,7 @@ export default function DashboardShell({ children, pageTitle }: DashboardShellPr
         />
         <main
           className="flex-1 overflow-hidden transition-colors duration-300 px-12"
-          style={(() => { const fullHeightPages = ["Clients", "Agencies", "Admin", "Quotes", "Policies", "Endorsements", "Accounting · Statements"]; const isFullHeight = fullHeightPages.includes(activePage); return { background: darkMode ? "#0F1120" : activePage === "Reports" ? "#F3F4F6" : "#ffffff", paddingTop: isFullHeight ? 0 : 24, paddingBottom: isFullHeight ? 48 : 24, display: isFullHeight ? "flex" : "block", flexDirection: "column" as const, overflowY: isFullHeight ? "hidden" : "auto", height: isFullHeight ? "100%" : "auto" }; })()}
+          style={(() => { const fullHeightPages = ["Clients", "Agencies", "Admin", "Quotes", "Policies", "Endorsements", "Accounting · Statements"]; const isFullHeight = fullHeightPages.includes(activePage); return { background: darkMode ? "#0F1120" : "#ffffff", paddingTop: isFullHeight ? 0 : 24, paddingBottom: isFullHeight ? 48 : 24, display: isFullHeight ? "flex" : "block", flexDirection: "column" as const, overflowY: isFullHeight ? "hidden" : "auto", height: isFullHeight ? "100%" : "auto" }; })()}
         >
           {renderPage()}
         </main>
