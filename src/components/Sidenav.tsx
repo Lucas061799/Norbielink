@@ -191,10 +191,7 @@ export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Ma
     { label: "Admin",             icon: <UserCog    className="w-[18px] h-[18px]" /> },
     { label: "Agencies",          icon: <Building2  className="w-[18px] h-[18px]" /> },
     { label: "Website",           icon: <Globe      className="w-[18px] h-[18px]" /> },
-    { label: "Pricing",           icon: <Rocket     className="w-[18px] h-[18px]" />, hasChevron: true, children: [
-      { label: "Phase 1" },
-      { label: "Phase 2" },
-    ] },
+    { label: "Pricing",           icon: <Rocket     className="w-[18px] h-[18px]" /> },
     // Demo switcher — reloads the app into one of the two first-run admin
     // popups (see DashboardShell ONBOARDING_VIEWS).
     { label: "Onboarding",        icon: <UserPlus   className="w-[18px] h-[18px]" />, hasChevron: true, children: [
