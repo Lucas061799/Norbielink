@@ -9,9 +9,9 @@ import jungleBg from "@/assets/sidebar-bg.png";
 import {
   LayoutGrid, Sparkles, FileText, Shield,
   Briefcase, CreditCard, Calculator, FileEdit,
-  Wrench, HelpCircle, UserCog, Building2, Globe, ChevronDown, Users,
+  Wrench, HelpCircle, UserCog, Building2, Globe, ChevronDown, Users, BarChart3,
   User, LogOut, X, Images, Pencil, ZoomIn, ZoomOut, AlertTriangle, Rocket,
-  Mail, MessageSquare, Check,
+  Mail, MessageSquare, Check, UserPlus,
 } from "lucide-react";
 
 interface NavItemProps {
@@ -95,9 +95,15 @@ interface SidenavProps {
   onToggleDark?: () => void;
   activeItem?: string;
   onActiveChange?: (item: string) => void;
+  // Demo: which onboarding view is loaded, so its submenu entry stays
+  // highlighted even though the current page is something else.
+  activeDemoItem?: string;
+  // New agencies never had the legacy portal, so they don't get the
+  // Legacy View toggle (we don't want them starting on a sunset system).
+  hideLegacyView?: boolean;
 }
 
-export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Marketplace", onActiveChange }: SidenavProps) {
+export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Marketplace", onActiveChange, activeDemoItem, hideLegacyView = false }: SidenavProps) {
   const [legacyView, setLegacyView] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement | null>(null);
@@ -184,8 +190,18 @@ export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Ma
     { label: "Support",           icon: <HelpCircle className="w-[18px] h-[18px]" /> },
     { label: "Admin",             icon: <UserCog    className="w-[18px] h-[18px]" /> },
     { label: "Agencies",          icon: <Building2  className="w-[18px] h-[18px]" /> },
+    { label: "Reports",           icon: <BarChart3  className="w-[18px] h-[18px]" /> },
     { label: "Website",           icon: <Globe      className="w-[18px] h-[18px]" /> },
-    { label: "Pricing",           icon: <Rocket     className="w-[18px] h-[18px]" /> },
+    { label: "Pricing",           icon: <Rocket     className="w-[18px] h-[18px]" />, hasChevron: true, children: [
+      { label: "Phase 1" },
+      { label: "Phase 2" },
+    ] },
+    // Demo switcher — reloads the app into one of the two first-run admin
+    // popups (see DashboardShell ONBOARDING_VIEWS).
+    { label: "Onboarding",        icon: <UserPlus   className="w-[18px] h-[18px]" />, hasChevron: true, children: [
+      { label: "New agency admin" },
+      { label: "Legacy agency admin" },
+    ] },
   ];
 
   // Which parent nav is currently showing its children.
@@ -386,7 +402,7 @@ export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Ma
                 <div ref={submenuRef} className="pl-8 py-0.5 space-y-0.5">
                   {item.children!.map(ch => {
                     const childLabel = `${item.label} · ${ch.label}`;
-                    const isActive = activeItem === childLabel;
+                    const isActive = activeItem === childLabel || activeDemoItem === childLabel;
                     return (
                       <button
                         key={ch.label}
@@ -465,7 +481,8 @@ export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Ma
           <span style={{ fontSize: "13px", fontWeight: 400, color: isDark ? "#F9FAFB" : "#6B7280" }}>Dark Mode</span>
         </button>
 
-        {/* Legacy View — no border, no icon in knob */}
+        {/* Legacy View — no border, no icon in knob. Hidden for new agencies. */}
+        {!hideLegacyView && (
         <button
           onClick={() => setLegacyView(!legacyView)}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all"
@@ -478,6 +495,7 @@ export default function Sidenav({ isDark = false, onToggleDark, activeItem = "Ma
           </div>
           <span style={{ fontSize: "13px", fontWeight: 400, color: isDark ? "#F9FAFB" : "#6B7280" }}>Legacy View</span>
         </button>
+        )}
 
       </div>
       </div>
